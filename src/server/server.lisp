@@ -40,7 +40,7 @@
 
 (in-package #:cl-mcp-sdk/src/server/server)
 
-(defstruct mcp-server
+(defstruct (mcp-server (:conc-name server-))
   (name "cl-mcp-sdk" :type string)
   (version "0.1.0" :type string)
   (registry (make-registry))
@@ -67,22 +67,22 @@
         (cap (make-capabilities
               :tools t
               :resources (plusp (+ (hash-table-count
-                                    (registry-resources (mcp-server-registry server)))
+                                    (registry-resources (server-registry server)))
                                    (hash-table-count
-                                    (registry-resource-templates (mcp-server-registry server)))))
+                                    (registry-resource-templates (server-registry server)))))
               :prompts (plusp (hash-table-count
-                               (registry-prompts (mcp-server-registry server)))))))
+                               (registry-prompts (server-registry server)))))))
     (setf (gethash "protocolVersion" result) +mcp-version+)
     (setf (gethash "capabilities" result) (capabilities-to-hash cap))
-    (setf (gethash "name" info) (mcp-server-name server))
-    (setf (gethash "version" info) (mcp-server-version server))
+    (setf (gethash "name" info) (server-name server))
+    (setf (gethash "version" info) (server-version server))
     (setf (gethash "serverInfo" result) info)
     result))
 
 (defun handle-tools-list (server _params)
   (declare (ignore _params))
   (let ((result (make-hash-table :test 'equal))
-        (reg (mcp-server-registry server)))
+        (reg (server-registry server)))
     (bt2:with-lock-held ((registry-lock reg))
       (setf (gethash "tools" result)
             (mapcar #'tool-to-hash (hash-table-values (registry-tools reg)))))
@@ -91,7 +91,7 @@
 (defun handle-tools-call (server params)
   (let* ((name (gethash "name" params))
          (args (or (gethash "arguments" params) (make-hash-table :test 'equal)))
-         (handler (find-tool-handler (mcp-server-registry server) name)))
+         (handler (find-tool-handler (server-registry server) name)))
     (unless handler
       (return-from handle-tools-call
         (values nil (make-error-result -32601 (format nil "Tool not found: ~A" name)))))
@@ -115,7 +115,7 @@
 (defun handle-resources-list (server _params)
   (declare (ignore _params))
   (let ((result (make-hash-table :test 'equal))
-        (reg (mcp-server-registry server)))
+        (reg (server-registry server)))
     (bt2:with-lock-held ((registry-lock reg))
       (setf (gethash "resources" result)
             (mapcar #'resource-to-hash (hash-table-values (registry-resources reg)))))
@@ -124,7 +124,7 @@
 (defun handle-resources-templates-list (server _params)
   (declare (ignore _params))
   (let ((result (make-hash-table :test 'equal))
-        (reg (mcp-server-registry server)))
+        (reg (server-registry server)))
     (bt2:with-lock-held ((registry-lock reg))
       (setf (gethash "resourceTemplates" result)
             (mapcar #'resource-template-to-hash
@@ -133,7 +133,7 @@
 
 (defun handle-resources-read (server params)
   (let* ((uri (gethash "uri" params))
-         (contents (resolve-resource (mcp-server-registry server) uri)))
+         (contents (resolve-resource (server-registry server) uri)))
     (unless contents
       (return-from handle-resources-read
         (values nil (make-error-result -32602 (format nil "Resource not found: ~A" uri)))))
@@ -144,18 +144,18 @@
 
 (defun handle-resources-subscribe (server params)
   (let ((uri (gethash "uri" params)))
-    (subscribe (mcp-server-subscriptions server) uri)
+    (subscribe (server-subscriptions server) uri)
     (make-hash-table :test 'equal)))
 
 (defun handle-resources-unsubscribe (server params)
   (let ((uri (gethash "uri" params)))
-    (unsubscribe (mcp-server-subscriptions server) uri)
+    (unsubscribe (server-subscriptions server) uri)
     (make-hash-table :test 'equal)))
 
 (defun handle-prompts-list (server _params)
   (declare (ignore _params))
   (let ((result (make-hash-table :test 'equal))
-        (reg (mcp-server-registry server)))
+        (reg (server-registry server)))
     (bt2:with-lock-held ((registry-lock reg))
       (setf (gethash "prompts" result)
             (mapcar #'prompt-to-hash (hash-table-values (registry-prompts reg)))))
@@ -164,7 +164,7 @@
 (defun handle-prompts-get (server params)
   (let* ((name (gethash "name" params))
          (args (or (gethash "arguments" params) (make-hash-table :test 'equal)))
-         (handler (find-prompt-handler (mcp-server-registry server) name)))
+         (handler (find-prompt-handler (server-registry server) name)))
     (unless handler
       (return-from handle-prompts-get
         (values nil (make-error-result -32601 (format nil "Prompt not found: ~A" name)))))
@@ -199,7 +199,7 @@
 
 (defun send-notification (server method &optional params)
   "Send a JSON-RPC notification through the server's transport."
-  (when-let (transport (mcp-server-transport server))
+  (when-let (transport (server-transport server))
     (let ((msg (encode-message (make-notification :method method :params params))))
       (send-message transport msg))))
 
@@ -207,21 +207,21 @@
   "Run the MCP server on stdio using NDJSON framing."
   (let ((transport (cl-json-rpc2/src/transport/ndjson:make-ndjson-transport
                     :input input :output output)))
-    (setf (mcp-server-transport server) transport)
-    (setf (mcp-server-running server) t)
+    (setf (server-transport server) transport)
+    (setf (server-running server) t)
     ;; Wire subscription notifications
     (setf (cl-mcp-sdk/src/server/subscriptions:subscription-manager-notification-fn
-           (mcp-server-subscriptions server))
+           (server-subscriptions server))
           (lambda (uri)
             (let ((params (make-hash-table :test 'equal)))
               (setf (gethash "uri" params) uri)
               (send-notification server +method-notify-resource-updated+ params))))
     (unwind-protect
-         (loop while (mcp-server-running server) do
+         (loop while (server-running server) do
            (handler-case
                (let ((raw (receive-message transport)))
                  (unless raw
-                   (setf (mcp-server-running server) nil)
+                   (setf (server-running server) nil)
                    (return))
                  (let ((msg (decode-message raw)))
                    (when (notification-p msg)
@@ -240,7 +240,7 @@
                                        (make-response :id (request-id msg) :result result))))
                          (send-message transport (encode-message resp)))))))
              (end-of-file ()
-               (setf (mcp-server-running server) nil))
+               (setf (server-running server) nil))
              (error (e)
                (format *error-output* "MCP server error: ~A~%" e))))
-      (setf (mcp-server-running server) nil))))
+      (setf (server-running server) nil))))

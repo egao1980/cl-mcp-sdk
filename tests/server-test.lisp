@@ -1,7 +1,7 @@
 (defpackage #:cl-mcp-sdk/tests/server-test
   (:use #:cl #:rove)
   (:import-from #:cl-mcp-sdk/src/server/server
-                #:make-mcp-server #:mcp-server-registry #:handle-message)
+                #:make-mcp-server #:server-registry #:handle-message)
   (:import-from #:cl-mcp-sdk/src/server/registry
                 #:register-tool #:register-resource #:register-resource-template)
   (:import-from #:cl-mcp-sdk/src/protocol
@@ -35,7 +35,7 @@
 
 (deftest test-tools-call
   (let* ((server (make-mcp-server))
-         (reg (mcp-server-registry server)))
+         (reg (server-registry server)))
     (register-tool reg "echo" "Echo back" nil
                    (lambda (args)
                      (list (gethash "text" args "no text"))))
@@ -62,7 +62,7 @@
 
 (deftest test-resources-list
   (let* ((server (make-mcp-server))
-         (reg (mcp-server-registry server)))
+         (reg (server-registry server)))
     (register-resource reg "test://foo" "foo" "A test" "text/plain"
                        (lambda () "data"))
     (let ((result (handle-message server +method-resources-list+ (empty-params))))
@@ -70,7 +70,7 @@
 
 (deftest test-resources-read
   (let* ((server (make-mcp-server))
-         (reg (mcp-server-registry server)))
+         (reg (server-registry server)))
     (register-resource reg "test://foo" "foo" "A test" "text/plain"
                        (lambda () "hello world"))
     (let ((params (make-hash-table :test 'equal)))
@@ -83,7 +83,7 @@
 
 (deftest test-resources-read-template
   (let* ((server (make-mcp-server))
-         (reg (mcp-server-registry server)))
+         (reg (server-registry server)))
     (register-resource-template reg "test://items/{id}" "item" "By ID" "text/plain"
                                 (lambda (bindings)
                                   (format nil "got:~A"
@@ -96,7 +96,7 @@
 
 (deftest test-resources-templates-list
   (let* ((server (make-mcp-server))
-         (reg (mcp-server-registry server)))
+         (reg (server-registry server)))
     (register-resource-template reg "test://{x}" "x" "X" "text/plain" #'identity)
     (let ((result (handle-message server +method-resources-templates-list+ (empty-params))))
       (ok (= 1 (length (gethash "resourceTemplates" result)))))))
