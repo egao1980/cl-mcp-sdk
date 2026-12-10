@@ -16,4 +16,6 @@
                "cl-mcp-sdk/tests/types-test"
                "cl-mcp-sdk/tests/resources-test"
                "cl-mcp-sdk/tests/server-test")
-  :perform (test-op (o c) (symbol-call :rove :run c)))
+  :perform (test-op (o c)
+             (unless (symbol-call :rove :run c)
+               (error "tests failed for ~A" (component-name c)))))
